@@ -20,7 +20,7 @@ Base.metadata.create_all(bind=engine)
 
 app = FastAPI(title="Anonymous Confession API")
 
-allowed_origins = [settings.webapp_url]
+allowed_origins = [settings.webapp_url.rstrip("/")]
 if settings.environment == "development":
     allowed_origins.extend(["http://localhost:3000", "http://localhost:5173"])
 
@@ -320,8 +320,14 @@ def _update_channel_comment_count(confession_id: int, channel_message_id: int):
                 # Get comment count
                 from database import SessionLocal
                 db = SessionLocal()
-                comment_count = db.query(Comment).filter(Comment.confession_id == confession_id).count()
-                db.close()
+                try:
+                    comment_count = (
+                        db.query(Comment)
+                        .filter(Comment.confession_id == confession_id, Comment.is_deleted == False)
+                        .count()
+                    )
+                finally:
+                    db.close()
                 
                 # Update button text via Telegram API
                 url = f"https://api.telegram.org/bot{settings.telegram_bot_token}/editMessageReplyMarkup"

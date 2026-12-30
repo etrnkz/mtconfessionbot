@@ -13,7 +13,7 @@ class Settings(BaseSettings):
     telegram_admin_ids: str
     telegram_api_id: int = 0
     telegram_api_hash: str = ""
-    telegram_bot_username: str = "mtuconbot"  # Your bot username without @
+    telegram_bot_username: str = "mtconfessionbot"  # Your bot username without @
     
     # Database
     database_url: str

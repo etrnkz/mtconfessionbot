@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 import html
 import logging
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
@@ -90,11 +91,19 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await show_profile(query, context)
     
     elif query.data.startswith("approve_"):
-        confession_id = int(query.data.split("_")[1])
+        try:
+            confession_id = int(query.data.split("_", 1)[1])
+        except (IndexError, ValueError):
+            await query.answer("❌ Invalid confession ID", show_alert=True)
+            return
         await approve_confession(query, context, confession_id)
     
     elif query.data.startswith("decline_"):
-        confession_id = int(query.data.split("_")[1])
+        try:
+            confession_id = int(query.data.split("_", 1)[1])
+        except (IndexError, ValueError):
+            await query.answer("❌ Invalid confession ID", show_alert=True)
+            return
         await decline_confession(query, context, confession_id)
     
     elif query.data == "back_to_menu":
@@ -163,6 +172,7 @@ async def approve_confession(query, context, confession_id: int):
         
         confession.confession_number = confession_number
         confession.status = "approved"
+        confession.approved_at = datetime.now(timezone.utc)
         admin_user = db.query(User).filter(User.telegram_id == query.from_user.id).first()
         if admin_user:
             confession.approved_by = admin_user.id
@@ -170,8 +180,7 @@ async def approve_confession(query, context, confession_id: int):
         # Post to channel
         text_content = format_confession_text(confession_number, confession.text, confession.tags)
         
-        # Use regular URL button for now (WebApp has issues with button type)
-        webapp_url = f"{settings.webapp_url}?confession={confession.id}"
+        webapp_url = f"https://t.me/{settings.telegram_bot_username}/webapp?startapp=confession_{confession.id}"
         logger.info(f"Creating button with URL: {webapp_url}")
         
         keyboard = [[InlineKeyboardButton(
@@ -214,6 +223,7 @@ async def approve_confession(query, context, confession_id: int):
             logger.error(f"Failed to notify user: {e}")
             
     except Exception as e:
+        db.rollback()
         logger.error(f"Error approving confession: {e}")
         await query.answer("❌ Error approving confession", show_alert=True)
     finally:
@@ -267,6 +277,7 @@ async def decline_confession(query, context, confession_id: int):
             logger.error(f"Failed to notify user: {e}")
             
     except Exception as e:
+        db.rollback()
         logger.error(f"Error declining confession: {e}")
         await query.answer("❌ Error declining confession", show_alert=True)
     finally:

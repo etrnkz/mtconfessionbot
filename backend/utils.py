@@ -48,7 +48,8 @@ def validate_telegram_webapp_data(init_data: str) -> Optional[int]:
 
         user_data = parsed.get("user", [""])[0]
         if user_data:
-            return json.loads(user_data).get("id")
+            uid = json.loads(user_data).get("id")
+            return uid if isinstance(uid, int) and not isinstance(uid, bool) else None
         return None
     except Exception:
         return None
