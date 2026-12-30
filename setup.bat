@@ -42,8 +42,9 @@ echo Creating database...
 createdb -U %PG_USER% %DB_NAME% 2>nul
 if %ERRORLEVEL% NEQ 0 echo Database already exists
 
-echo Running schema...
+echo Running schema and migrations...
 psql -U %PG_USER% -d %DB_NAME% -f database\schema.sql
+psql -U %PG_USER% -d %DB_NAME% -f database\migrations\001_add_advanced_features.sql
 
 echo [OK] Database setup complete
 echo.
@@ -114,6 +115,6 @@ echo 2. Add your channel ID in backend\.env
 echo 3. Add admin Telegram IDs in backend\.env
 echo 4. Run start.bat to start all services
 echo.
-echo For detailed instructions, see QUICKSTART.md
+echo For detailed instructions, see docs/setup.md
 echo.
 pause

@@ -9,6 +9,10 @@ from urllib.parse import parse_qs
 from config import settings
 
 MAX_AUTH_AGE_SECONDS = 86400
+_MENTION_RE = re.compile(r"@([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})")
+_TAG_RE = re.compile(r"#(\w+)")
+_TAG_STRIP_RE = re.compile(r"#\w+")
+_SPACE_RE = re.compile(r"[ \t]{2,}")
 
 
 def validate_telegram_webapp_data(init_data: str) -> Optional[int]:
@@ -57,19 +61,17 @@ def validate_telegram_webapp_data(init_data: str) -> Optional[int]:
 
 def extract_mentions(text: str) -> Set[str]:
     """Extract @uuid mentions from text."""
-    pattern = r"@([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})"
-    return set(re.findall(pattern, text.lower()))
+    return set(_MENTION_RE.findall(text.lower()))
 
 
 def parse_tags(text: str) -> List[str]:
     """Extract unique lowercase hashtags from text."""
-    return list(set(re.findall(r"#(\w+)", text.lower())))
+    return list(set(_TAG_RE.findall(text.lower())))
 
 
 def remove_tags_from_text(text: str) -> str:
     """Remove hashtags and collapse extra spaces."""
-    cleaned = re.sub(r"#\w+", "", text)
-    return re.sub(r"[ \t]{2,}", " ", cleaned).strip()
+    return _SPACE_RE.sub(" ", _TAG_STRIP_RE.sub("", text)).strip()
 
 
 def format_confession_text(confession_number: int, text: str, tags: List[str]) -> str:

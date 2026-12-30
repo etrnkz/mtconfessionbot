@@ -1,15 +1,19 @@
 from fastapi import FastAPI, Depends, HTTPException, Header
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
-from typing import List, Optional
-import uuid
+from threading import Thread
+from typing import Optional
 import logging
+import requests
+import uuid
 
 from database import get_db, engine, Base
 from models import User, Confession, Comment, Notification
-from schemas import CommentCreate, CommentResponse, UserProfileResponse, ConfessionResponse
+from schemas import CommentCreate
 from utils import validate_telegram_webapp_data, extract_mentions, build_comment_tree
 from config import settings
+
+_HTTP = requests.Session()
 
 # Setup logging
 logging.basicConfig(level=logging.INFO)
@@ -243,68 +247,48 @@ def _create_notifications(comment: Comment, confession: Confession, commenter: U
     
     db.commit()
     logger.info(f"Committed {len(notifications_to_send)} notifications to database")
-    
-    # Send bot notifications using Telegram Bot API immediately
-    import requests
-    
-    logger.info(f"Starting to send {len(notifications_to_send)} bot notifications")
-    
+
+    if not notifications_to_send:
+        return
+
+    user_ids = {n['user_id'] for n in notifications_to_send}
+    user_map = {
+        u.id: u.telegram_id
+        for u in db.query(User.id, User.telegram_id).filter(User.id.in_(user_ids)).all()
+    }
+
+    payloads = []
     for notif in notifications_to_send:
-        try:
-            # Get user's telegram_id from the same db session
-            user = db.query(User).filter(User.id == notif['user_id']).first()
-            if not user:
-                logger.error(f"User {notif['user_id']} not found in database")
-                continue
-            
-            logger.info(f"Sending notification to telegram_id={user.telegram_id}")
-            
-            # Create notification message
-            webapp_url = f"https://t.me/{settings.telegram_bot_username}/webapp?startapp=confession_{notif['confession_id']}"
-            
-            comment_preview = notif['comment_text'][:100]
-            if len(notif['comment_text']) > 100:
-                comment_preview += "..."
-            
-            if notif['type'] == 'confession_comment':
-                message = (
-                    f"New comment on your Confession #{notif['confession_number']}\n\n"
-                    f"Comment: {comment_preview}\n\n"
-                    f"View: {webapp_url}"
-                )
-            elif notif['type'] == 'reply':
-                message = (
-                    f"Someone replied to your comment on Confession #{notif['confession_number']}\n\n"
-                    f"Reply: {comment_preview}\n\n"
-                    f"View: {webapp_url}"
-                )
-            elif notif['type'] == 'mention':
-                message = (
-                    f"You were mentioned in Confession #{notif['confession_number']}\n\n"
-                    f"Comment: {comment_preview}\n\n"
-                    f"View: {webapp_url}"
-                )
-            else:
-                logger.warning(f"Unknown notification type: {notif['type']}")
-                continue
-            
-            # Send via Telegram Bot API
-            url = f"https://api.telegram.org/bot{settings.telegram_bot_token}/sendMessage"
-            payload = {
-                'chat_id': user.telegram_id,
-                'text': message
-            }
-            
-            logger.info(f"Sending notification to chat_id={user.telegram_id}")
-            response = requests.post(url, json=payload, timeout=5)
-            
-            if response.status_code == 200:
-                logger.info(f"✓ Notification sent successfully to user {user.telegram_id}")
-            else:
-                logger.error(f"✗ Failed to send notification (status={response.status_code}): {response.text}")
-                
-        except Exception as e:
-            logger.error(f"✗ Exception sending notification to user {notif['user_id']}: {e}", exc_info=True)
+        telegram_id = user_map.get(notif['user_id'])
+        if not telegram_id:
+            continue
+        webapp_url = f"https://t.me/{settings.telegram_bot_username}/webapp?startapp=confession_{notif['confession_id']}"
+        preview = notif['comment_text'][:100] + ("..." if len(notif['comment_text']) > 100 else "")
+        if notif['type'] == 'confession_comment':
+            text = f"New comment on your Confession #{notif['confession_number']}\n\nComment: {preview}\n\nView: {webapp_url}"
+        elif notif['type'] == 'reply':
+            text = f"Someone replied to your comment on Confession #{notif['confession_number']}\n\nReply: {preview}\n\nView: {webapp_url}"
+        elif notif['type'] == 'mention':
+            text = f"You were mentioned in Confession #{notif['confession_number']}\n\nComment: {preview}\n\nView: {webapp_url}"
+        else:
+            continue
+        payloads.append({'chat_id': telegram_id, 'text': text})
+
+    if not payloads:
+        return
+
+    url = f"https://api.telegram.org/bot{settings.telegram_bot_token}/sendMessage"
+
+    def _send_all():
+        for payload in payloads:
+            try:
+                resp = _HTTP.post(url, json=payload, timeout=5)
+                if resp.status_code != 200:
+                    logger.error(f"Notification failed (status={resp.status_code}): {resp.text}")
+            except Exception as e:
+                logger.error(f"Notification exception for chat_id={payload['chat_id']}: {e}")
+
+    Thread(target=_send_all, daemon=True).start()
 
 def _update_channel_comment_count(confession_id: int, channel_message_id: int):
     """Update the comment count in the channel message button."""
@@ -312,9 +296,6 @@ def _update_channel_comment_count(confession_id: int, channel_message_id: int):
         return
     
     try:
-        import requests
-        from threading import Thread
-        
         def update_message():
             try:
                 # Get comment count
@@ -345,7 +326,7 @@ def _update_channel_comment_count(confession_id: int, channel_message_id: int):
                     }
                 }
                 
-                response = requests.post(url, json=payload, timeout=5)
+                response = _HTTP.post(url, json=payload, timeout=5)
                 if response.status_code == 200:
                     logger.info(f"Updated comment count to {comment_count} for confession {confession_id}")
                 else:

@@ -30,8 +30,9 @@ DB_NAME=${DB_NAME:-confession_db}
 echo "Creating database..."
 createdb -U $PG_USER $DB_NAME 2>/dev/null || echo "Database already exists"
 
-echo "Running schema..."
+echo "Running schema and migrations..."
 psql -U $PG_USER -d $DB_NAME -f database/schema.sql
+psql -U $PG_USER -d $DB_NAME -f database/migrations/001_add_advanced_features.sql
 
 echo "✅ Database setup complete"
 echo ""
@@ -123,4 +124,4 @@ echo "2. Add your channel ID in backend/.env"
 echo "3. Add admin Telegram IDs in backend/.env"
 echo "4. Run ./start.sh to start all services"
 echo ""
-echo "For detailed instructions, see QUICKSTART.md"
+echo "For detailed instructions, see docs/setup.md"
