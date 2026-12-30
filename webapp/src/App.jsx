@@ -7,6 +7,10 @@ import './App.css'
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
 
+function countComments(list = []) {
+  return list.reduce((sum, c) => sum + 1 + countComments(c.replies), 0)
+}
+
 function App() {
   const [confession, setConfession] = useState(null)
   const [comments, setComments] = useState([])
@@ -15,40 +19,27 @@ function App() {
   const [replyTo, setReplyTo] = useState(null)
 
   useEffect(() => {
-    // Initialize Telegram WebApp
-    const tg = window.Telegram.WebApp
-    tg.ready()
-    tg.expand()
+    const tg = window.Telegram?.WebApp
+    tg?.ready()
+    tg?.expand()
 
-    // Apply dark mode based on Telegram theme
-    if (tg.colorScheme === 'dark') {
+    if (tg?.colorScheme === 'dark') {
       document.documentElement.setAttribute('data-theme', 'dark')
     }
 
-    // Get confession ID from URL or Telegram start parameter
-    let confessionId = null
-    
-    // Try to get from URL query parameter first
     const params = new URLSearchParams(window.location.search)
-    confessionId = params.get('confession')
-    
-    // If not in URL, try to get from Telegram WebApp start parameter
-    if (!confessionId && tg.initDataUnsafe && tg.initDataUnsafe.start_param) {
-      // Format: confession_10 -> extract 10
-      const startParam = tg.initDataUnsafe.start_param
-      if (startParam.startsWith('confession_')) {
-        confessionId = startParam.replace('confession_', '')
-      }
+    let confessionId = params.get('confession')
+
+    if (!confessionId && tg?.initDataUnsafe?.start_param?.startsWith('confession_')) {
+      confessionId = tg.initDataUnsafe.start_param.replace('confession_', '')
     }
 
-    console.log('Confession ID:', confessionId)
-    console.log('Start param:', tg.initDataUnsafe?.start_param)
-    console.log('Theme:', tg.colorScheme)
-
     if (confessionId) {
-      loadConfession(confessionId)
-      loadComments(confessionId)
-      loadReactions(confessionId)
+      Promise.all([
+        loadConfession(confessionId),
+        loadComments(confessionId),
+        loadReactions(confessionId),
+      ]).finally(() => setLoading(false))
     } else {
       setLoading(false)
     }
@@ -67,10 +58,8 @@ function App() {
     try {
       const response = await axios.get(`${API_URL}/confessions/${id}/comments`)
       setComments(response.data.comments)
-      setLoading(false)
     } catch (error) {
       console.error('Failed to load comments:', error)
-      setLoading(false)
     }
   }
 
@@ -84,25 +73,23 @@ function App() {
   }
 
   const handleReact = async (reactionType) => {
-    const tg = window.Telegram.WebApp
-    const initData = tg.initData
+    const initData = window.Telegram?.WebApp?.initData || ''
 
     try {
       await axios.post(
-        `${API_URL}/confessions/${confession.id}/react?reaction_type=${reactionType}`,
+        `${API_URL}/confessions/${confession.id}/react?reaction_type=${encodeURIComponent(reactionType)}`,
         {},
         { headers: { Authorization: initData } }
       )
-      // Reload reactions
       loadReactions(confession.id)
     } catch (error) {
       console.error('Failed to react:', error)
+      alert(error.response?.data?.detail || 'Failed to update reaction')
     }
   }
 
   const handleCommentSubmit = async (text, parentId = null) => {
-    const tg = window.Telegram.WebApp
-    const initData = tg.initData
+    const initData = window.Telegram?.WebApp?.initData || ''
 
     try {
       await axios.post(
@@ -110,13 +97,13 @@ function App() {
         { text, parent_id: parentId },
         { headers: { Authorization: initData } }
       )
-
-      // Reload comments
       loadComments(confession.id)
       setReplyTo(null)
+      return true
     } catch (error) {
       console.error('Failed to post comment:', error)
-      alert('Failed to post comment')
+      alert(error.response?.data?.detail || 'Failed to post comment')
+      return false
     }
   }
 
@@ -148,7 +135,7 @@ function App() {
       </div>
 
       <div className="comments-section">
-        <h2>💬 Comments ({comments.length})</h2>
+        <h2>💬 Comments ({countComments(comments)})</h2>
         
         <CommentForm 
           onSubmit={(text) => handleCommentSubmit(text, replyTo)}

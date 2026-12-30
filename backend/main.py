@@ -33,18 +33,25 @@ app.add_middleware(
 )
 
 def get_current_user(
-    authorization: str = Header(...),
+    authorization: str = Header(default=""),
     db: Session = Depends(get_db)
 ) -> User:
     """Validate Telegram WebApp data and return user."""
+    if not authorization:
+        raise HTTPException(status_code=401, detail="Missing authorization")
     telegram_id = validate_telegram_webapp_data(authorization)
     if not telegram_id:
         raise HTTPException(status_code=401, detail="Invalid authorization")
     
+    should_be_admin = telegram_id in settings.admin_ids_list
     user = db.query(User).filter(User.telegram_id == telegram_id).first()
     if not user:
-        user = User(telegram_id=telegram_id, is_admin=(telegram_id in settings.admin_ids_list))
+        user = User(telegram_id=telegram_id, is_admin=should_be_admin)
         db.add(user)
+        db.commit()
+        db.refresh(user)
+    elif should_be_admin and not user.is_admin:
+        user.is_admin = True
         db.commit()
         db.refresh(user)
     

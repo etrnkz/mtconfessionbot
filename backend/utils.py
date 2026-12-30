@@ -14,7 +14,9 @@ MAX_AUTH_AGE_SECONDS = 86400
 def validate_telegram_webapp_data(init_data: str) -> Optional[int]:
     """Validate Telegram WebApp initData and return telegram_id if valid."""
     try:
-        parsed = parse_qs(init_data)
+        parsed = parse_qs(init_data, keep_blank_values=True)
+        if any(len(v) != 1 for v in parsed.values()):
+            return None
         hash_value = parsed.get("hash", [""])[0]
         if not hash_value:
             return None
@@ -71,11 +73,13 @@ def remove_tags_from_text(text: str) -> str:
 
 def format_confession_text(confession_number: int, text: str, tags: List[str]) -> str:
     """Format confession for channel posting."""
+    parts = [f"📝 Confession #{confession_number}"]
     cleaned_text = remove_tags_from_text(text)
+    if cleaned_text:
+        parts.append(cleaned_text)
     if tags:
-        tag_str = " ".join(f"#{tag}" for tag in tags)
-        return f"📝 Confession #{confession_number}\n\n{cleaned_text}\n\n{tag_str}"
-    return f"📝 Confession #{confession_number}\n\n{cleaned_text}"
+        parts.append(" ".join(f"#{tag}" for tag in tags))
+    return "\n\n".join(parts)
 
 
 def build_comment_tree(comments: List) -> List[dict]:
